@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Gunshot Localization Demo | by Sai Harshavardhan</title>
+<style>
+  :root {
+    --bg: #0f1220;
+    --panel: #171a2e;
+    --panel-2: #1e2140;
+    --ink: #e6e9ff;
+    --ink-dim: #9aa0c3;
+    --accent: #6ae3ff;
+    --accent-2: #ffb347;
+    --good: #63e6a1;
+    --bad: #ff6b6b;
+    --line: #2a2f55;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+      "Helvetica Neue", Arial, sans-serif; }
+  header {
+    padding: 16px 24px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: baseline; justify-content: space-between;
+    background: linear-gradient(180deg, #161930, #0f1220);
+  }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: 0.3px; }
+  header .sub { color: var(--ink-dim); font-size: 13px; }
+  header a { color: var(--accent); text-decoration: none; }
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: 16px;
+    padding: 16px 24px 40px;
+  }
+  @media (max-width: 960px) {
+    main { grid-template-columns: 1fr; }
+  }
+  .panel { background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 14px 16px; }
+  .panel h2 { margin: 0 0 8px 0; font-size: 14px; letter-spacing: 0.3px;
+    color: var(--ink-dim); text-transform: uppercase; font-weight: 600; }
+  canvas { display: block; width: 100%; height: auto; border-radius: 10px;
+    background: #0b0e1b; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px;
+    color: var(--ink-dim); padding-top: 10px; }
+  .legend .dot { display: inline-block; width: 10px; height: 10px;
+    border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+    margin-bottom: 10px; }
+  .toolbar label { font-size: 12px; color: var(--ink-dim); }
+  .toolbar input[type="range"] { width: 140px; }
+  .toolbar .value { color: var(--accent); font-variant-numeric: tabular-nums; }
+  button.primary {
+    background: var(--accent); color: #052233; border: none; padding: 8px 14px;
+    border-radius: 8px; cursor: pointer; font-weight: 600;
+  }
+  button.primary:hover { filter: brightness(1.05); }
+  button.ghost {
+    background: transparent; color: var(--ink); border: 1px solid var(--line);
+    padding: 7px 12px; border-radius: 8px; cursor: pointer;
+  }
+  .kvs { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px;
+    font-size: 13px; }
+  .kvs .k { color: var(--ink-dim); }
+  .kvs .v { font-variant-numeric: tabular-nums; }
+  .kvs .v.good { color: var(--good); }
+  .kvs .v.bad { color: var(--bad); }
+  .history { max-height: 260px; overflow-y: auto; padding-right: 4px; }
+  .history .row { padding: 8px 10px; border-radius: 8px; margin-bottom: 6px;
+    background: var(--panel-2); font-size: 12px; display: grid;
+    grid-template-columns: 1fr auto; gap: 4px 12px; }
+  .history .row .meta { color: var(--ink-dim); font-size: 11px; }
+  .history .row.ok { border-left: 3px solid var(--good); }
+  .history .row.fail { border-left: 3px solid var(--bad); }
+  .stack > * + * { margin-top: 14px; }
+  .muted { color: var(--ink-dim); font-size: 12px; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px;
+    font-size: 11px; font-weight: 600; }
+  .pill.good { background: rgba(99,230,161,0.15); color: var(--good); }
+  .pill.bad { background: rgba(255,107,107,0.15); color: var(--bad); }
+  footer { color: var(--ink-dim); font-size: 12px; padding: 0 24px 24px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Gunshot Localization &mdash; Live Demo</h1>
+    <div class="sub">Click anywhere on the map to simulate a gunshot. The system runs the real TDoA + multilateration pipeline.</div>
+  </div>
+  <div class="sub">Built by <strong>Sai Harshavardhan</strong> &middot;
+    <a href="https://github.com/HarshaVardhan3002/GunShot_Detection" target="_blank" rel="noopener">GitHub</a>
+  </div>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>Microphone Array (top view)</h2>
+    <div class="toolbar">
+      <label>SNR <span class="value" id="snrLabel">35</span> dB
+        <input type="range" id="snr" min="10" max="60" value="35" />
+      </label>
+      <button class="ghost" id="randomBtn">Fire random shot</button>
+      <button class="ghost" id="clearBtn">Clear</button>
+      <span class="muted">Units: metres. Grid = 1 m.</span>
+    </div>
+    <canvas id="map" width="900" height="620"></canvas>
+    <div class="legend">
+      <span><span class="dot" style="background: var(--accent)"></span>Microphone</span>
+      <span><span class="dot" style="background: var(--accent-2)"></span>True source (you clicked)</span>
+      <span><span class="dot" style="background: var(--good)"></span>Predicted source</span>
+      <span><span class="dot" style="background: var(--bad)"></span>Missed detection</span>
+    </div>
+  </section>
+
+  <aside class="stack">
+    <section class="panel">
+      <h2>Last shot</h2>
+      <div id="result">
+        <div class="muted">Click on the map to fire the first shot.</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Recent shots</h2>
+      <div id="history" class="history">
+        <div class="muted">No shots yet.</div>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<footer>
+  Real-time acoustic localization using an 8-microphone array, cross-correlation
+  TDoA, and weighted multilateration. All processing is local &mdash; no audio
+  leaves your machine.
+</footer>
+
+<script>
+(() => {
+  const canvas = document.getElementById("map");
+  const ctx = canvas.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const snrEl = document.getElementById("snr");
+  const snrLabel = document.getElementById("snrLabel");
+  const resultEl = document.getElementById("result");
+  const historyEl = document.getElementById("history");
+
+  let config = null;
+  let lastShot = null;
+  let animationStart = 0;
+  let raf = null;
+  let clickAbsorber = false;
+
+  function fitCanvas() {
+    const cssWidth = canvas.clientWidth;
+    const cssHeight = Math.round(cssWidth * 0.68);
+    canvas.style.height = cssHeight + "px";
+    canvas.width = cssWidth * dpr;
+    canvas.height = cssHeight * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+
+  // World <-> screen transform with padding and square-aspect.
+  let transform = {
+    offsetX: 0, offsetY: 0, scale: 1,
+    worldX0: -2, worldY0: -2, worldX1: 12, worldY1: 12
+  };
+
+  function computeTransform() {
+    if (!config) return;
+    const pad = 2;
+    let xs = config.microphones.map(m => m.x);
+    let ys = config.microphones.map(m => m.y);
+    transform.worldX0 = Math.min(...xs) - pad;
+    transform.worldY0 = Math.min(...ys) - pad;
+    transform.worldX1 = Math.max(...xs) + pad;
+    transform.worldY1 = Math.max(...ys) + pad;
+
+    const cw = canvas.clientWidth, ch = canvas.clientHeight;
+    const sx = cw / (transform.worldX1 - transform.worldX0);
+    const sy = ch / (transform.worldY1 - transform.worldY0);
+    transform.scale = Math.min(sx, sy);
+    transform.offsetX = (cw - (transform.worldX1 - transform.worldX0) * transform.scale) / 2;
+    transform.offsetY = (ch - (transform.worldY1 - transform.worldY0) * transform.scale) / 2;
+  }
+
+  function worldToScreen(wx, wy) {
+    return [
+      transform.offsetX + (wx - transform.worldX0) * transform.scale,
+      // flip Y so +Y points up like a map
+      transform.offsetY + (transform.worldY1 - wy) * transform.scale
+    ];
+  }
+
+  function screenToWorld(sx, sy) {
+    return [
+      transform.worldX0 + (sx - transform.offsetX) / transform.scale,
+      transform.worldY1 - (sy - transform.offsetY) / transform.scale
+    ];
+  }
+
+  function draw() {
+    if (!config) return;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    ctx.clearRect(0, 0, w, h);
+
+    // Background grid (1 m)
+    ctx.strokeStyle = "rgba(120,140,200,0.08)";
+    ctx.lineWidth = 1;
+    const gx0 = Math.ceil(transform.worldX0);
+    const gx1 = Math.floor(transform.worldX1);
+    for (let x = gx0; x <= gx1; x++) {
+      const [sx, sy1] = worldToScreen(x, transform.worldY0);
+      const [,  sy2] = worldToScreen(x, transform.worldY1);
+      ctx.beginPath(); ctx.moveTo(sx, sy1); ctx.lineTo(sx, sy2); ctx.stroke();
+    }
+    const gy0 = Math.ceil(transform.worldY0);
+    const gy1 = Math.floor(transform.worldY1);
+    for (let y = gy0; y <= gy1; y++) {
+      const [sx1, sy] = worldToScreen(transform.worldX0, y);
+      const [sx2]     = worldToScreen(transform.worldX1, y);
+      ctx.beginPath(); ctx.moveTo(sx1, sy); ctx.lineTo(sx2, sy); ctx.stroke();
+    }
+
+    // Origin axes
+    ctx.strokeStyle = "rgba(120,140,200,0.25)";
+    const [ox, oy] = worldToScreen(0, 0);
+    ctx.beginPath(); ctx.moveTo(0, oy); ctx.lineTo(w, oy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ox, 0); ctx.lineTo(ox, h); ctx.stroke();
+
+    // TDoA rings animation
+    if (lastShot && lastShot.detected) {
+      const elapsed = (performance.now() - animationStart) / 1000;
+      if (elapsed < 2.2) {
+        const c = config.system.sound_speed;
+        const src = lastShot.source;
+        const [cxs, cys] = worldToScreen(src.x, src.y);
+        for (let i = 0; i < 3; i++) {
+          const radiusMeters = Math.max(0, (elapsed - i * 0.25) * c * 0.08);
+          if (radiusMeters <= 0) continue;
+          const radiusPx = radiusMeters * transform.scale;
+          const alpha = Math.max(0, 0.25 - i * 0.07 - elapsed * 0.08);
+          ctx.strokeStyle = `rgba(106, 227, 255, ${alpha})`;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(cxs, cys, radiusPx, 0, Math.PI * 2); ctx.stroke();
+        }
+        raf = requestAnimationFrame(draw);
+      } else {
+        raf = null;
+      }
+    }
+
+    // Microphones
+    for (const m of config.microphones) {
+      const [sx, sy] = worldToScreen(m.x, m.y);
+      const triggered = lastShot && lastShot.mics_used && lastShot.mics_used.includes(m.id - 1);
+      ctx.fillStyle = triggered ? "#6ae3ff" : "#4a79ff";
+      ctx.beginPath(); ctx.arc(sx, sy, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.35)";
+      ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "#cfd4ff";
+      ctx.font = "11px ui-monospace, Menlo, monospace";
+      ctx.fillText(`M${m.id}`, sx + 9, sy - 8);
+      ctx.fillStyle = "#8892c9";
+      ctx.font = "10px ui-monospace, Menlo, monospace";
+      ctx.fillText(`(${m.x.toFixed(1)}, ${m.y.toFixed(1)})`, sx + 9, sy + 12);
+    }
+
+    // Shot markers
+    if (lastShot) {
+      const src = lastShot.source;
+      const [sx, sy] = worldToScreen(src.x, src.y);
+      // True source
+      ctx.fillStyle = "#ffb347";
+      drawX(sx, sy, 8);
+
+      if (lastShot.detected && lastShot.predicted) {
+        const [px, py] = worldToScreen(lastShot.predicted.x, lastShot.predicted.y);
+        ctx.strokeStyle = "rgba(99,230,161,0.8)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(px, py); ctx.stroke();
+
+        ctx.fillStyle = "#63e6a1";
+        ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.5)";
+        ctx.lineWidth = 1; ctx.stroke();
+      } else if (lastShot.detected === false) {
+        ctx.fillStyle = "#ff6b6b";
+        ctx.font = "12px ui-sans-serif, system-ui";
+        ctx.fillText("not detected", sx + 10, sy + 2);
+      }
+    }
+  }
+
+  function drawX(x, y, r) {
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r);
+    ctx.moveTo(x - r, y + r); ctx.lineTo(x + r, y - r);
+    ctx.stroke();
+  }
+
+  async function fireShot(worldX, worldY) {
+    const snr = Number(snrEl.value);
+    resultEl.innerHTML = `<div class="muted">Simulating shot at (${worldX.toFixed(2)}, ${worldY.toFixed(2)}) m &hellip;</div>`;
+    try {
+      const resp = await fetch("/api/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ x: worldX, y: worldY, snr_db: snr })
+      });
+      const data = await resp.json();
+      lastShot = data;
+      animationStart = performance.now();
+      renderResult(data);
+      await refreshHistory();
+      if (raf) cancelAnimationFrame(raf);
+      draw();
+    } catch (e) {
+      resultEl.innerHTML = `<div class="muted bad">Request failed: ${e.message}</div>`;
+    }
+  }
+
+  function renderResult(r) {
+    if (!r) { resultEl.innerHTML = ""; return; }
+    const detected = r.detected;
+    const rows = [];
+    rows.push(row("Status", detected
+      ? `<span class="pill good">detected</span>`
+      : `<span class="pill bad">not detected</span>`));
+    rows.push(row("True source",
+      `(${r.source.x.toFixed(2)}, ${r.source.y.toFixed(2)}) m`));
+    if (detected) {
+      rows.push(row("Predicted",
+        `(${r.predicted.x.toFixed(2)}, ${r.predicted.y.toFixed(2)}, ${r.predicted.z.toFixed(2)}) m`));
+      const errClass = r.position_error_m < 1.0 ? "good" : "bad";
+      rows.push(row("Position error",
+        `<span class="v ${errClass}">${r.position_error_m.toFixed(3)} m</span>`));
+      rows.push(row("Detector confidence", r.detector_confidence.toFixed(2)));
+      rows.push(row("Localizer confidence", r.localization_confidence.toFixed(2)));
+      rows.push(row("End-to-end latency", `${r.end_to_end_ms.toFixed(1)} ms`));
+      rows.push(row("Mics used", r.mics_used.map(i => "M" + (i + 1)).join(", ")));
+    } else {
+      rows.push(row("Reason", r.reason || "below threshold"));
+      rows.push(row("Confidence", r.detector_confidence.toFixed(2)));
+    }
+    rows.push(row("Simulated SNR", `${r.simulated_snr_db.toFixed(1)} dB`));
+    resultEl.innerHTML = `<div class="kvs">${rows.join("")}</div>`;
+  }
+
+  function row(k, v) {
+    return `<div class="k">${k}</div><div class="v">${v}</div>`;
+  }
+
+  async function refreshHistory() {
+    const resp = await fetch("/api/history");
+    const rows = await resp.json();
+    if (!rows.length) {
+      historyEl.innerHTML = `<div class="muted">No shots yet.</div>`;
+      return;
+    }
+    historyEl.innerHTML = rows.map(r => {
+      const when = new Date(r.timestamp * 1000).toLocaleTimeString();
+      if (r.detected) {
+        return `<div class="row ok">
+          <div><strong>hit</strong>
+            &nbsp;at (${r.source.x.toFixed(2)}, ${r.source.y.toFixed(2)})
+            &nbsp;<span class="meta">err ${r.position_error_m.toFixed(2)} m
+            · ${r.end_to_end_ms.toFixed(0)} ms</span></div>
+          <div class="meta">${when}</div>
+        </div>`;
+      } else {
+        return `<div class="row fail">
+          <div><strong>miss</strong>
+            &nbsp;at (${r.source.x.toFixed(2)}, ${r.source.y.toFixed(2)})
+            &nbsp;<span class="meta">${r.reason || "threshold"}</span></div>
+          <div class="meta">${when}</div>
+        </div>`;
+      }
+    }).join("");
+  }
+
+  canvas.addEventListener("click", (ev) => {
+    if (!config || clickAbsorber) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = ev.clientX - rect.left;
+    const sy = ev.clientY - rect.top;
+    const [wx, wy] = screenToWorld(sx, sy);
+    clickAbsorber = true;
+    fireShot(wx, wy).finally(() => { clickAbsorber = false; });
+  });
+
+  document.getElementById("randomBtn").addEventListener("click", () => {
+    if (!config) return;
+    const padX = (transform.worldX1 - transform.worldX0) * 0.08;
+    const padY = (transform.worldY1 - transform.worldY0) * 0.08;
+    const wx = transform.worldX0 + padX + Math.random() *
+      (transform.worldX1 - transform.worldX0 - 2 * padX);
+    const wy = transform.worldY0 + padY + Math.random() *
+      (transform.worldY1 - transform.worldY0 - 2 * padY);
+    fireShot(wx, wy);
+  });
+
+  document.getElementById("clearBtn").addEventListener("click", () => {
+    lastShot = null;
+    resultEl.innerHTML = `<div class="muted">Click on the map to fire a shot.</div>`;
+    draw();
+  });
+
+  snrEl.addEventListener("input", () => { snrLabel.textContent = snrEl.value; });
+
+  window.addEventListener("resize", fitCanvas);
+
+  async function init() {
+    const resp = await fetch("/api/config");
+    config = await resp.json();
+    computeTransform();
+    fitCanvas();
+    refreshHistory();
+  }
+  init();
+})();
+</script>
+</body>
+</html>

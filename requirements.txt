@@ -1,4 +1,8 @@
 numpy>=1.21.0
 scipy>=1.7.0
-sounddevice>=0.4.0
 matplotlib>=3.5.0
+flask>=2.2.0
+
+# Optional: only needed for live audio capture from a real 8-channel interface.
+# The simulator and web demo do NOT need this.
+sounddevice>=0.4.0; platform_system != "Emscripten"
