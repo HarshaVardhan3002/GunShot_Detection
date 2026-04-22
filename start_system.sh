@@ -1,20 +1,30 @@
 #!/bin/bash
-# Gunshot Localization System Startup Script
+# Gunshot Localization System - quick launcher
+# Usage:
+#   ./start_system.sh          # launch the web demo UI
+#   ./start_system.sh cli      # run 5 simulated shots in the terminal
+#   ./start_system.sh live     # attempt live capture (needs 8-ch hardware)
 
-# Set working directory
-cd "C:\Users\Von3002\Desktop\Gunshot Detection\gunshot-localizer"
+set -e
+cd "$(dirname "$0")"
 
-# Activate virtual environment if it exists
 if [ -d "venv" ]; then
+    # shellcheck disable=SC1091
     source venv/bin/activate
 fi
 
-# Run the system with default configuration
-python main.py --config config/default_config.json --verbose
-
-# Keep script running
-while true; do
-    echo "System stopped. Restarting in 5 seconds..."
-    sleep 5
-    python main.py --config config/default_config.json --verbose
-done
+case "${1:-web}" in
+    web)
+        python web_app.py
+        ;;
+    cli)
+        python main.py --simulate --runs 5 --snr-db 35
+        ;;
+    live)
+        python main.py --live --mic_config config/mic_positions.json
+        ;;
+    *)
+        echo "Unknown mode: $1  (use: web | cli | live)"
+        exit 1
+        ;;
+esac

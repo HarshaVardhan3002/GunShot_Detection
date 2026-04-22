@@ -247,25 +247,35 @@ class CrossCorrelationTDoALocalizer(TDoALocalizerInterface):
         else:
             normalized_peak = 0.0
         
-        # Calculate time delay
-        # For full correlation, the zero-lag is at index len(signal2)-1
+        # Calculate time delay.
+        #
+        # scipy.signal.correlate(a, b, 'full')[k] peaks at k = (len(b)-1) - D
+        # when b is a delayed copy of a by D samples (i.e. b[n] = a[n - D]).
+        # The triangulation solver downstream defines
+        #     tdoa[i, j] = (distance_j - distance_i) / sound_speed
+        # which is *positive* when signal_j (the second argument to this
+        # function) arrives LATER than signal_i. To match that convention we
+        # return `zero_lag_index - peak_index` instead of the other way
+        # around.
         zero_lag_index = len(signal2) - 1
-        delay_samples = peak_index - zero_lag_index
-        
-        # Apply sub-sample interpolation for higher precision
+        delay_samples = zero_lag_index - peak_index
+
+        # Apply sub-sample interpolation for higher precision. Note that the
+        # interpolation works on the correlation peak position in the
+        # *non-flipped* frame, so we recompute `delay_samples` after it.
         if self.interpolation_factor > 1 and len(correlation) > 2:
-            interpolated_delay = self._interpolate_peak(correlation, peak_index)
-            # Only use interpolation if it's reasonable
+            interpolated_peak = self._interpolate_peak(correlation, peak_index)
+            interpolated_delay = zero_lag_index - interpolated_peak
             if abs(interpolated_delay - delay_samples) < 2:
                 delay_samples = interpolated_delay
-        
+
         # Limit delay to reasonable range
         max_delay_samples = min(self.max_delay_samples, len(signal1) // 2)
         delay_samples = np.clip(delay_samples, -max_delay_samples, max_delay_samples)
-        
+
         # Convert to time
         time_delay = delay_samples / self.sample_rate
-        
+
         return time_delay, normalized_peak
     
     def _interpolate_peak(self, correlation: np.ndarray, peak_index: int) -> float:

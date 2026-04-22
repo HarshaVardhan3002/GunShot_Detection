@@ -76,9 +76,10 @@ class TestCrossCorrelationTDoALocalizer(unittest.TestCase):
             base_signal, delayed_signal
         )
         
-        # Should detect the delay
+        # Should detect the delay. signal2 arrives later than signal1, so
+        # t_j - t_i > 0 per the convention the triangulation solver uses.
         expected_delay = delay_samples / 8000  # Convert to seconds
-        self.assertAlmostEqual(time_delay, -expected_delay, places=3)  # Negative because signal2 is delayed
+        self.assertAlmostEqual(time_delay, expected_delay, places=3)
         self.assertGreater(correlation_peak, 0.8)
     
     def test_cross_correlate_signals_uncorrelated(self):
@@ -168,8 +169,9 @@ class TestCrossCorrelationTDoALocalizer(unittest.TestCase):
         # Matrix should be antisymmetric
         np.testing.assert_array_almost_equal(tdoa_matrix, -tdoa_matrix.T)
         
-        # Check some expected delays
-        expected_delay_01 = -5 / 8000  # Channel 1 delayed by 5 samples
+        # Check some expected delays. Channel 1 is delayed by 5 samples
+        # relative to channel 0, so t1 - t0 > 0 in the solver's convention.
+        expected_delay_01 = 5 / 8000
         self.assertAlmostEqual(tdoa_matrix[0, 1], expected_delay_01, places=3)
     
     def test_calculate_tdoa_wrong_channels(self):
@@ -180,18 +182,19 @@ class TestCrossCorrelationTDoALocalizer(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.localizer.calculate_tdoa(audio_channels)
     
-    def test_triangulate_source_placeholder(self):
-        """Test triangulation placeholder implementation."""
+    def test_triangulate_source_rejects_garbage(self):
+        """A random TDoA matrix violates the physical constraints and the
+        solver should return a failed result (x=y=z=0, confidence 0, original
+        matrix echoed back) rather than an arbitrary position."""
         tdoa_matrix = np.random.random((4, 4))
-        
+
         result = self.localizer.triangulate_source(tdoa_matrix)
-        
-        # Check result structure
+
         self.assertIsInstance(result, LocationResult)
-        self.assertEqual(result.x, 0.0)  # Placeholder values
+        self.assertEqual(result.x, 0.0)
         self.assertEqual(result.y, 0.0)
         self.assertEqual(result.z, 0.0)
-        self.assertEqual(len(result.microphones_used), 4)
+        self.assertEqual(result.confidence, 0.0)
         np.testing.assert_array_equal(result.tdoa_matrix, tdoa_matrix)
     
     def test_estimate_confidence(self):
