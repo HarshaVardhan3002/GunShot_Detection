@@ -5,7 +5,7 @@ array and Time-Difference-of-Arrival (TDoA) multilateration. The system
 captures synchronised multi-channel audio, detects the muzzle-blast
 transient, computes sub-sample TDoAs via cross-correlation, and solves a
 weighted least-squares multilateration to report a 3-D source position in
-under 100 ms end-to-end.
+about 60 ms end-to-end on a laptop CPU.
 
 **Built by Sai Harshavardhan** ·
 [GitHub](https://github.com/HarshaVardhan3002/GunShot_Detection)
@@ -35,8 +35,9 @@ Click anywhere on the map to fire a simulated gunshot. You will see:
 - Detector / localizer confidence and end-to-end latency
 - A rolling log of recent shots
 
-Typical accuracy at 35 dB SNR: **sub-centimetre** position error with
-**≈ 50 ms** end-to-end latency.
+At 35 dB SNR, 15 of 20 simulated shots land within 5 cm of the true source, with a median
+end-to-end time of 59 ms. See [Performance](#performance) for the full numbers, including
+where it fails.
 
 ## Also runnable from the terminal
 
@@ -130,16 +131,22 @@ metres go into `config/mic_positions.json`; the rest is automatic.
 
 ## Performance
 
-| Metric | Typical |
-| --- | --- |
-| Detection latency (8 ch, 0.25 s buffer) | ~ 8 ms |
-| Localization latency (28 mic pairs) | ~ 35 ms |
-| End-to-end latency | **< 50 ms** |
-| Position error (SNR ≥ 35 dB) | **< 5 cm** |
-| Position error (SNR 20 dB) | < 1 m |
-| Memory footprint | < 100 MB |
+Measured on 25 Oct 2026 with `python main.py --simulate --runs 20 --json --snr-db <SNR>`
+(random source positions, AMD Ryzen AI Max+ 395, simulated input):
 
-Measured on an Intel i7 laptop, single thread, simulated inputs.
+| | 35 dB SNR | 20 dB SNR |
+| --- | --- | --- |
+| Shots detected | 20 / 20 | 20 / 20 |
+| Detection time, median | 13 ms | 12 ms |
+| Localization time, median | 47 ms | 31 ms |
+| End-to-end time, median (max) | 59 ms (71 ms) | 43 ms (50 ms) |
+| Position error, median | 2 mm | 7.8 m |
+| Shots within 5 cm / within 1 m | 15 / 18 of 20 | 0 / 0 of 20 |
+
+At high SNR the localizer is precise, but 2 of 20 shots were placed 13 to 14 m off and the
+existing plausibility checks did not reject them. At 20 dB SNR detection still works, but
+localization does not: the cross-correlation peaks become unreliable. Improving that is
+the main open problem.
 
 ## Tests
 
